@@ -1,0 +1,69 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Bol Khata</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef3ee;--card:#fff;--ink:#14281d;--red:#a3232f;--line:#b9ccbd}
+@media(prefers-color-scheme:dark){:root{--bg:#101b15;--card:#182820;--ink:#e6f0e8;--red:#e4606b;--line:#35503f}}
+body{margin:0 auto;max-width:460px;padding:16px;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+input,select,button{font:inherit;width:100%;box-sizing:border-box;padding:11px;margin:4px 0 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{background:var(--ink);color:var(--bg);font-weight:600}
+#mic{background:var(--red);color:#fff;font-size:1.4rem;padding:24px}
+#amt{font-size:2rem;border-left:5px solid var(--red)}
+</style></head><body>
+<h1>Bol Khata</h1>
+<select id="lang"><option value="mr-IN">मराठी</option><option value="hi-IN">हिन्दी</option><option value="en-IN">English</option></select>
+<button id="mic">🎤 Speak</button>
+<input id="heard" placeholder="e.g. रमेश पाचशे रुपये (or type here)">
+<label>Amount ₹<input id="amt" type="number" step="0.01" inputmode="decimal"></label>
+<label>Name (optional)<input id="name"></label>
+<label>Date<input id="date" type="date"></label>
+<button id="save">Save entry</button>
+<p id="msg" role="status"></p>
+<h2>History</h2>
+<label>Show records for<input id="hdate" type="date"></label>
+<button id="show">Show records</button>
+<p id="sum" role="status"></p><ul id="rows"></ul>
+<details id="set"><summary>Google Drive settings</summary>
+<input id="url" placeholder="Apps Script web app URL"><input id="key" placeholder="Secret key"></details>
+<script src="parser.js"></script>
+<script>
+const $=id=>document.getElementById(id), say=t=>$('msg').textContent=t;
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+$('date').value=$('hdate').value=today();
+async function history(){
+ const date=$('hdate').value;$('rows').textContent='';
+ if(!$('url').value){$('set').open=true;$('sum').textContent='Add your web app URL below.';return}
+ $('sum').textContent='Loading…';
+ try{
+  const res=await fetch($('url').value,{method:'POST',body:JSON.stringify({action:'list',key:$('key').value,date})});
+  const d=await res.json();if(!d.ok||!d.rows)throw Error(d.error||'Update Code.gs and redeploy');
+  if(date!==$('hdate').value)return;
+  $('rows').textContent='';
+  for(const r of d.rows){const li=document.createElement('li');li.textContent=`₹${r.amount} ${r.name}`;$('rows').append(li)}
+  $('sum').textContent=d.rows.length?`${d.rows.length} entries, total ₹${d.total}`:'No records for this date.';
+ }catch(e){$('sum').textContent='Could not load: '+e.message}
+}
+for(const k of ['url','key','lang']){const v=localStorage.getItem(k);if(v)$(k).value=v;$(k).onchange=()=>localStorage.setItem(k,$(k).value)}
+function fill(){const r=parse($('heard').value);$('amt').value=r.amount??'';$('name').value=r.name;
+ say(r.amount==null?'No amount found. Speak again or type it.':r.others.length?'Please check: other numbers heard: '+r.others.join(', '):'Check the amount, then save.')}
+$('heard').oninput=fill;
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+$('mic').onclick=()=>{
+ if(!SR)return say('Voice is not supported here. Open in Chrome.');
+ const r=new SR();r.lang=$('lang').value;say('Listening…');
+ r.onresult=e=>{$('heard').value=e.results[0][0].transcript;fill()};
+ r.onerror=e=>say('Could not hear ('+e.error+'). Try again.');
+ r.start()};
+$('show').onclick=$('hdate').onchange=history;
+$('save').onclick=async()=>{
+ const amount=Number($('amt').value);
+ if(!(amount>0))return say('Enter an amount first.');
+ if(!$('url').value){$('set').open=true;return say('Add your web app URL below.')}
+ $('save').disabled=true;say('Saving…');
+ try{
+  const res=await fetch($('url').value,{method:'POST',body:JSON.stringify({key:$('key').value,date:$('date').value,name:$('name').value,amount,heard:$('heard').value})});
+  const d=await res.json();if(!d.ok)throw Error(d.error);
+  say(`Saved ₹${amount}. Total for ${$('date').value}: ₹${d.total}`);
+  $('heard').value=$('amt').value=$('name').value='';
+ }catch(e){say('Not confirmed: '+e.message+'. Check the sheet before saving again.')}
+ $('save').disabled=false};
+</script></body></html>
